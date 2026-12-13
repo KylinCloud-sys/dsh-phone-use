@@ -93,6 +93,10 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 
 ## 怎么用
 
+### 先确认授权
+
+只有手机权限已设置为「完全权限」，或用户已经明确授权/要求 AI 唤醒并操作手机时，AI 才可以直接操作。否则 AI 自主想要唤醒或操作手机时，必须在调用 `phone_wake` 之前先询问用户，得到明确同意后才能唤醒、截图、点击或输入。
+
 ### 每次操作先唤起并解锁
 
 AI 应先调用 `phone_wake`。返回 `unlockRequired:false`（`ready`/`restored`/`started`）表示画面已就绪、手机已解锁，可以直接 `phone_see`/`phone_do`；若返回 `unlockRequired:true`（`awaiting-unlock`），必须提醒主人：**请在手机上手动完成指纹解锁**，等待主人明确回复“已解锁”后，才调用 `phone_see` 或 `phone_do`。插件不会点击锁屏、授权、配对或确认按钮。
