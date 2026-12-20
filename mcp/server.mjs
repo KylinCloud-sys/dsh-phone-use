@@ -107,65 +107,8 @@ function run(req, timeoutMs = 60000) {
   })
 }
 
-/** 三档权限闸门，与 profile 内插件版规则一致 */
-function gate(steps, confirm) {
-  const cfg = readConfig()
-  const mode = ['full', 'auto', 'ask'].includes(cfg.permission) ? cfg.permission : 'auto'
-  const zones = Array.isArray(cfg.dangerZones) ? cfg.dangerZones : []
-  if (confirm || mode === 'full') return null
-  if (mode === 'ask') return { need: 'confirm', mode, reason: 'ask 模式：写操作需要显式确认' }
-  for (const s of steps) {
-    if (s.danger) return { need: 'confirm', mode, reason: '该步骤被标记为危险操作' }
-    if ((s.op === 'tap' || s.op === 'longpress' || s.op === 'wheel') && s.at) {
-      const [x, y] = String(s.at).split(',').map(Number)
-      for (const z of zones) {
-        const r = z && z.rect
-        if (!r || r.length < 4) continue
-        if (x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]) {
-          return { need: 'confirm', mode, reason: `命中危险区域「${z.label || '未命名'}」`, at: s.at }
-        }
-      }
-    }
-  }
-  return null
-}
-
-function normalizeSteps(steps) {
-  if (!Array.isArray(steps)) throw new Error('steps 必须是数组')
-  const out = []
-  for (const raw of steps) {
-    if (!raw || typeof raw !== 'object') throw new Error('steps 每一项必须是对象')
-    const danger = raw.danger === true
-    if (raw.tap !== undefined) out.push({ op: 'tap', at: String(raw.tap), danger })
-    else if (raw.swipe !== undefined) {
-      const [from, to] = String(raw.swipe).split('>').map((s) => s.trim())
-      if (!from || !to) throw new Error('swipe 格式应为 "x1,y1>x2,y2"')
-      out.push({ op: 'swipe', from, to, ms: raw.ms ?? 300, danger })
-    } else if (raw.longpress !== undefined) out.push({ op: 'longpress', at: String(raw.longpress), ms: raw.ms ?? 800, danger })
-    else if (raw.openmenu !== undefined) out.push({ op: 'openmenu', at: String(raw.openmenu), text: raw.text ? String(raw.text) : '', ms: raw.ms ?? 900, danger: false })
-    else if (raw.text !== undefined) out.push({ op: 'text', value: String(raw.text), at: raw.at ? String(raw.at) : '', menu: raw.menu ? String(raw.menu) : '', danger })
-    else if (raw.wheel !== undefined) {
-      const dir = String(raw.wheel)
-      if (dir !== 'up' && dir !== 'down') throw new Error('wheel 只能是 up 或 down')
-      const notches = Number.isFinite(Number(raw.notches)) ? Math.max(1, Math.min(10, Math.trunc(Number(raw.notches)))) : 3
-      out.push({ op: 'wheel', wheel: dir, notches, at: raw.at ? String(raw.at) : '50,50', wait: Number.isFinite(Number(raw.wait)) ? Number(raw.wait) : 400, danger })
-    }
-    else if (raw.key !== undefined) out.push({ op: 'key', name: String(raw.key), n: raw.n ?? 1, danger })
-    else if (raw.panel !== undefined) {
-      const side = String(raw.panel)
-      if (side !== 'control' && side !== 'notification') throw new Error('panel 只能是 control 或 notification')
-      out.push({ op: 'panel', side, danger: false })
-    }
-    else if (raw.back !== undefined && raw.back !== false) out.push({ op: 'back', danger: false })
-    else if (raw.wait !== undefined) out.push({ op: 'wait', ms: Number(raw.wait) || 300 })
-    else if (raw.clip !== undefined) out.push({ op: 'clip', value: raw.clip === true || raw.clip === 'read' ? null : String(raw.clip) })  // '@restore' 原样传给 PS 层判断
-    else throw new Error(`无法识别的步骤：${JSON.stringify(raw)}`)
-  }
-  return out
-}
-
 // ---------------------------------------------------------------------------
-// 工具定义
+// 工具定义（v0.8：只保留 phone_wake + phone_wheel，其余通用操作交给 dsh-cua）
 // ---------------------------------------------------------------------------
 const TOOLS = [
   {
@@ -227,242 +170,49 @@ const TOOLS = [
     },
   },
   {
-    name: 'phone_info',
-    description: '体检小米互联手机窗口：窗口是否存在、画面区像素尺寸、是否最小化。约 60 tokens，仅开头或怀疑异常时调用。',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    async handler() {
-      const r = await run({ action: 'info' }, 20000)
-      if (r.ok === false) return { text: { ok: false, error: r.error } }
-      return { text: { ok: true, s: [r.screen.w, r.screen.h], window: { title: r.parent.title, iconic: r.parent.iconic, visible: r.parent.visible } } }
-    },
-  },
-  {
-    name: 'phone_see',
-    description:
-      '看小米互联手机画面（后台，不抢焦点）。只负责把画面交给你看，【不做页面状态判定】——画面是什么、该点哪里，由你自己看图判断。'
-      + '默认 image:"auto" 走关键帧策略：首次/大变化/连续 8 次操作后返回带百分比标尺的全屏图；局部变化返回带全局标尺的区域图；无变化只回元数据。'
-      + 'image:"full" 强制整屏，image:"region" 配合 region 强制区域图，image:"none" 只看状态。'
-      + '标尺四周标注全局百分比：顶部/底部是 x%，左侧/右侧是 y%。',
+    name: 'phone_wheel',
+    description: '在小米互联手机画面上滚动（后台，不抢焦点）：通过 WM_MOUSEWHEEL 向手机画面透传滚轮，不移动真实鼠标。这是 dsh-cua 没有的能力（dsh-cua 的 scroll 永远走系统指针）；其余操作请用 dsh-cua 的 cua_run_code。',
     inputSchema: {
       type: 'object',
       properties: {
-        image: { type: 'string', enum: ['auto', 'full', 'region', 'none'], description: 'auto=关键帧策略（默认）；full=强制整屏；region=强制区域图（需 region）；none=只要状态' },
-        region: { type: 'string', description: '区域截图（百分比 "x,y,w,h"），例如 "0,50,100,20"；外圈标尺使用全屏全局百分比' },
-        grid: { type: 'string', enum: ['ruler', 'off'], description: 'ruler=带百分比标尺（默认）；off=无标尺原图' },
-        gridStep: { type: 'integer', enum: [10, 5], description: '全屏主刻度间隔：10（默认）或 5' },
-        rulerTheme: { type: 'string', enum: ['light', 'dark', 'auto'], description: '标尺配色，默认 light' },
+        direction: { type: 'string', enum: ['up', 'down'], description: '滚动方向：up 向上，down 向下' },
+        notches: { type: 'integer', minimum: 1, maximum: 10, description: '滚轮格数，1-10，默认 3' },
+        at: { type: 'string', description: '滚动位置（画面区百分比 "x,y"），默认 "50,50"' },
+        wait: { type: 'integer', description: '滚动后等待毫秒数，默认 400' },
       },
+      required: ['direction'],
       additionalProperties: false,
     },
     async handler(args = {}) {
-      const imageMode = ['auto', 'full', 'region', 'none'].includes(args.image) ? args.image : 'auto'
-      if (imageMode === 'region' && !args.region) {
-        return { text: { ok: false, error: 'image:"region" 时必须提供 region（百分比 "x,y,w,h"）' } }
-      }
-      const req = {
-        action: 'capture',
-        smart: true,
-        out: args.region ? REGION : FRAME,
-        rawOut: FRAME_RAW,
-        mode: imageMode === 'full' ? 'full' : args.region ? 'region' : 'auto',
-        commit: imageMode !== 'none',
-      }
-      if (args.region) req.region = String(args.region).split(',').map(Number)
-      if (args.grid) req.grid = String(args.grid)
-      if (args.gridStep) req.gridStep = Number(args.gridStep)
-      if (args.rulerTheme) req.rulerTheme = String(args.rulerTheme)
-      const r = await run(req, 60000)
-      if (r.ok === false) return { text: { ok: false, error: r.error } }
-      const img = r.img || {}
-      const s = img.screen ? [img.screen.w, img.screen.h] : [r.screen.w, r.screen.h]
-      const payload = {
-        ok: true,
-        s,
-        ch: img.changed !== false,
-        mode: img.mode,
-        reason: img.reason,
-        frameId: img.frameId,
-        expectedS: img.expectedS || s,
-        out: img.out,
-        contentBox: img.contentBox,
-        orientation: img.orientation,
-        grid: img.grid,
-      }
-      if (img.changeBoxPx) payload.changeBoxPx = img.changeBoxPx
-      if (img.changeBoxPct) payload.changeBoxPct = img.changeBoxPct
-      if (img.box) payload.box = img.box
-      if (img.screen) payload.screen = [img.screen.w, img.screen.h]
-      if (img.region) { payload.region = img.region; payload.coordSpace = 'screen' }
-      if (img.dimensionChanged) payload.dimensionChanged = true
-      if (img.diffRatio !== undefined) payload.diffRatio = img.diffRatio
-      if (img.changed === false && img.mode !== 'full') payload.note = '画面未变化'
-      // 这里【不做任何页面判定】：画面状态只有 phone_wake 在唤起期间才可靠。
-      const wantImage = imageMode !== 'none' && (img.mode === 'full' || img.mode === 'region' || img.changed !== false)
-      return { text: payload, image: wantImage && img.path && fs.existsSync(img.path) ? img.path : null }
-    },
-  },
-  {
-    name: 'phone_panel',
-    description: '打开手机的系统面板（后台手势，不抢焦点）。side="control" 打开控制中心（快捷开关/亮度/音量），side="notification" 打开通知栏。关闭用 phone_back。面板已打开时会先返回再重新拉，避免叠在一起。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        side: { type: 'string', enum: ['control', 'notification'], description: 'control=控制中心（默认），notification=通知栏' },
-      },
-      additionalProperties: false,
-    },
-    async handler(args = {}) {
-      const side = args.side === 'notification' ? 'notification' : 'control'
-      const r = await run({ action: 'panel', side }, 30000)
-      if (r.ok === false) return { text: { ok: false, error: r.error } }
-      const did = r.did || {}
-      return {
-        text: {
-          ok: true,
-          action: 'panel',
-          side: did.side || side,
-          s: [r.screen.w, r.screen.h],
-          hint: side === 'control'
-            ? '控制中心已打开。关闭用 phone_back。'
-            : '通知栏已打开。关闭用 phone_back。',
-        },
-      }
-    },
-  },
-  {
-    name: 'phone_back',
-    description: '执行系统返回手势（从右边缘往左滑，后台，不抢焦点）。用于：关闭通知栏/控制中心、App 内返回上一页。相当于按手机的返回键/返回手势。',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    async handler() {
-      const r = await run({ action: 'back' }, 30000)
-      if (r.ok === false) return { text: { ok: false, error: r.error } }
-      return { text: { ok: true, action: 'back', s: [r.screen.w, r.screen.h] } }
-    },
-  },
-  {
-    name: 'phone_do',
-    description:
-      '在小米互联手机上批量执行动作（后台）。steps 支持 tap/swipe/wheel/longpress/text/key/wait/clip/panel/back，坐标为画面区百分比。'
-      + '滚动优先用 {"wheel":"down","notches":3,"at":"50,60","wait":400}（WM_MOUSEWHEEL 透传，无惯性、不移动真实鼠标）；swipe 只在滚轮不可用时兜底。'
-      + '一次调用可串多步，执行完按关键帧策略返回整屏或带全局标尺的区域图。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        openmenu: { type: 'string', description: '中文输入第一步：输入框位置 "x,y"。写剪贴板→长按→把弹出的菜单裁成图片返回（不点击任何菜单项）。看着图确认「粘贴」在哪，再用 tap 点它，最后 clip:"@restore" 还原剪贴板。' },
-        text: { type: 'string', description: '配合 openmenu 使用：要粘贴的中文内容。' },
-        steps: {
-          type: 'array',
-          description: '动作列表，例：[{"tap":"50,88"},{"wheel":"down","notches":3,"at":"50,60","wait":400},{"wait":500}]。wheel 的 up/down 对应正/负 120 delta，notches 建议 ≤10；text 含中文必须给 at（输入框位置）；key 支持 backspace/enter/esc/tab/delete/space，n 为次数。',
-          items: { type: 'object', additionalProperties: true },
-        },
-        image: { type: 'string', enum: ['auto', 'full', 'none'], description: 'auto=关键帧策略（默认）；full=强制整屏；none=只要回执' },
-        grid: { type: 'string', enum: ['ruler', 'off'], description: 'ruler=返回图带标尺（默认）；off=无标尺原图（内部 verify 始终用原图）' },
-        gridStep: { type: 'integer', enum: [10, 5], description: '全屏主刻度间隔：10（默认）或 5' },
-        rulerTheme: { type: 'string', enum: ['light', 'dark', 'auto'], description: '标尺配色，默认 light' },
-        verify: { type: 'string', description: '点击验证区域（百分比 "x,y,w,h"）：只比无标尺原图这块是否真变了，没变自动重试一次，返回 hit/tries/banner/verifyDiffPx' },
-        expectedS: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '预期画面尺寸 [W,H]；当前尺寸不符返回 stale_frame 并拒绝执行，防止旋转后旧坐标误点' },
-        frameId: { type: 'string', description: '可选：截图返回的 frameId；尺寸不一致时拒绝执行' },
-        confirm: { type: 'boolean', description: '用户已明确同意时才传 true' },
-      },
-      additionalProperties: false,
-    },
-    async handler(args = {}) {
-      if (typeof args.openmenu === 'string' && args.openmenu.length > 0) {
-        const r = await run({ action: 'openmenu', at: String(args.openmenu), text: args.text ? String(args.text) : '', ms: 900 }, 45000)
-        if (r.ok === false) return { text: { ok: false, error: r.error } }
-        const did = r.did || {}
-        return {
-          text: { ok: true, opened: did.opened, box: did.box, crop: did.crop, hint: did.hint },
-          image: did.crop && fs.existsSync(did.crop) ? did.crop : null,
-        }
-      }
-      let steps
-      try {
-        steps = normalizeSteps(args.steps)
-      } catch (e) {
-        return { text: { ok: false, error: e.message } }
-      }
-      if (!steps.length) return { text: { ok: false, error: 'steps 为空' } }
-      const blocked = gate(steps, args.confirm === true)
-      if (blocked) {
-        blocked.hint = '先向用户说明并取得同意，再带 confirm:true 调用'
-        return { text: { ok: false, ...blocked } }
-      }
-      const wantCapture = args.image !== 'none' || !!args.verify
-      const req = {
+      const direction = args.direction === 'up' || args.direction === 'down' ? args.direction : null
+      if (!direction) return { text: { ok: false, error: 'direction 只能是 up 或 down' } }
+      const notches = Number.isFinite(Number(args.notches)) ? Math.max(1, Math.min(10, Math.trunc(Number(args.notches)))) : 3
+      const at = args.at ? String(args.at) : '50,50'
+      const wait = Number.isFinite(Number(args.wait)) ? Math.max(0, Math.min(5000, Math.trunc(Number(args.wait)))) : 400
+      const r = await run({
         action: 'batch',
-        steps,
-        capture: wantCapture,
-        out: FRAME,
-        rawOut: FRAME_RAW,
-        mode: args.image === 'full' ? 'full' : 'auto',
-        image: args.image || 'auto',
-        commit: args.image !== 'none',
-      }
-      if (args.grid) req.grid = String(args.grid)
-      if (args.gridStep) req.gridStep = Number(args.gridStep)
-      if (args.rulerTheme) req.rulerTheme = String(args.rulerTheme)
-      if (Array.isArray(args.expectedS) && args.expectedS.length === 2) req.expectedS = args.expectedS.map(Number)
-      else if (typeof args.expectedS === 'string' && args.expectedS.includes(',')) {
-        const pair = args.expectedS.split(',').map(Number)
-        if (pair.length === 2 && pair.every((n) => !Number.isNaN(n))) req.expectedS = pair
-      }
-      if (args.frameId) req.frameId = String(args.frameId)
-      if (args.verify) {
-        const rect = String(args.verify).split(',').map(Number)
-        if (rect.length === 4 && rect.every((n) => !Number.isNaN(n))) { req.verify = rect; req.retry = true }
-      }
-      const r = await run(req, 120000)
+        steps: [{ op: 'wheel', wheel: direction, notches, at, wait }],
+        capture: false,
+      }, 60000)
       if (r.ok === false) {
         if (r.stale) {
-          return {
-            text: {
-              ok: false, stale: true, state: 'stale_frame', error: 'stale_frame',
-              reason: r.reason, expectedS: r.expectedS, s: r.s,
-            },
-          }
+          return { text: { ok: false, stale: true, state: 'stale_frame', reason: r.reason, expectedS: r.expectedS, s: r.s } }
         }
         return { text: { ok: false, error: r.error } }
       }
-      const img = r.img || {}
-      const s = img.screen ? [img.screen.w, img.screen.h] : [r.screen.w, r.screen.h]
-      const payload = { ok: true, s, did: (r.steps || []).length }
-      if (r.hit !== undefined) payload.hit = r.hit
-      if (r.tries > 1) payload.tries = r.tries
-      if (r.banner) payload.banner = true
-      if (r.verifyDiffPx !== undefined) payload.verifyDiffPx = r.verifyDiffPx
+      const payload = {
+        ok: true,
+        action: 'wheel',
+        s: [r.screen.w, r.screen.h],
+        did: (r.steps || []).length,
+      }
       if (r.scrolled !== undefined) {
         payload.scrolled = r.scrolled
         payload.atEdge = r.atEdge
         payload.notScrollable = r.notScrollable
         if (r.wheel) payload.wheel = r.wheel
       }
-      // 中文粘贴的成败要浮到顶层，别让人去翻 steps 日志
-      const textSteps = (r.steps || []).filter((s2) => s2.op === 'text')
-      if (textSteps.length) {
-        payload.text = textSteps.map((s2) => ({ n: s2.n, mode: s2.mode, inserted: s2.inserted, menu: s2.menu }))
-        if (textSteps.some((s2) => s2.inserted === false)) payload.textFailed = true
-      }
-      if (r.img) {
-        payload.ch = img.changed !== false
-        payload.mode = img.mode
-        payload.reason = img.reason
-        payload.frameId = img.frameId
-        payload.expectedS = img.expectedS || s
-        payload.out = img.out
-        payload.contentBox = img.contentBox
-        payload.orientation = img.orientation
-        payload.grid = img.grid
-        if (img.changeBoxPx) payload.changeBoxPx = img.changeBoxPx
-        if (img.changeBoxPct) payload.changeBoxPct = img.changeBoxPct
-        if (img.box) payload.box = img.box
-        if (img.screen) payload.screen = [img.screen.w, img.screen.h]
-        if (img.region) { payload.region = img.region; payload.coordSpace = 'screen' }
-        if (img.dimensionChanged) payload.dimensionChanged = true
-        if (img.changed === false && img.mode !== 'full') payload.note = '画面未变化（点击可能没生效）'
-      }
-      const wantImage = args.image !== 'none' && !!img.path && (img.mode === 'full' || img.changed !== false)
-      return { text: payload, image: wantImage ? img.path : null }
+      return { text: payload }
     },
   },
 ]

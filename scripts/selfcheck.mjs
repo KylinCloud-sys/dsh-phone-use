@@ -89,12 +89,12 @@ const cfgPath = path.join(PKG_DIR, 'config.json')
 if (fs.existsSync(cfgPath)) {
   try {
     const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
-    line(true, 'config.json 可读', `permission=${cfg.permission ?? 'auto(默认)'}`)
+    line(true, 'config.json 可读', `invertWheel=${cfg.invertWheel === true}`)
   } catch (e) {
     line(false, 'config.json 解析失败', e.message)
   }
 } else {
-  line(true, '没有 config.json', '使用默认 permission=auto')
+  line(true, '没有 config.json', '使用默认 invertWheel=false')
 }
 
 console.log('\n自检结束。全部 OK 就可以直接用了。')

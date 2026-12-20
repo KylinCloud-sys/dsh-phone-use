@@ -1,194 +1,121 @@
-﻿// 技能正文（index.js 与 mcp/dsh-plugin.mjs 共用）
-export const SKILL_CONTENT = `# 手机操控（dsh-phone-use）
+// 技能正文（index.js 注册）
+export const SKILL_CONTENT = `# 手机操控（dsh-phone-use · dsh-cua 补丁）
 
-> 工具名可能是 phone_info 或 mcp__phone__phone_info（取决于挂载方式），按实际可用名调用。
-
-在**后台**操控手机：看不见手机、不抢焦点、不动鼠标，也能截图、点击、滑动、输入。
-
-当前只实现了「小米互联」一条通道，具体见文末 **通道：小米互联**。adb 与其他品牌规划中。
+> 本技能只补 dsh-cua 没有的两件事：\`phone_wake\`（后台唤醒小米互联）和 \`phone_wheel\`（后台滚轮）。
+> **除这两件事以外，所有手机界面操作都用 dsh-cua 的 \`cua_run_code\` + \`cua\` 对象完成。**
+>
+> 本技能不替代 \`computer-use\` 技能：做任何 cua 调用（包括 \`getCapabilities()\`）前，必须先完整阅读并遵守 \`computer-use\` 技能。
 
 ## 硬规则（优先级最高，任何时候不得违反）
 
-1. **只用当前通道，不要自己换**。当前是小米互联，不要改用 adb；确实需要时**先问用户**，并且**先问是哪一台设备**（可能同时连了多台），不得自行决定。
-2. **唤醒/操作手机前先确认授权**。只有手机权限已设置为「完全权限」，或用户已经明确授权/要求 AI 唤醒并操作手机时，才可以直接操作；否则 AI **自主想要唤醒或操作手机**时，必须在调用 \`phone_wake\` 之前先询问用户，得到明确同意后才能唤醒、截图、点击或输入，未得到同意不得操作。
-3. **全后台**。点击/滑动/输入全部走后台消息；不把窗口提到前台、不移动鼠标、不抢焦点。只有"后台点击真的失败"或"窗口最小化导致做不完"这两种情况例外（见下）。
-4. **未经用户明确许可，绝不自行动手**：下单/支付/确认购买、发送消息、删除、卸载、改系统设置、退出登录、授权类弹窗。遇到这类页面**只报告在哪、等用户确认**，不许自己点。拿不准某个按钮有没有副作用时，同样先问。
-5. **可能与你冲突的操作，必须先说明并得到同意**：
-   - 全局键盘注入（按下真实 Ctrl 等）——默认**禁用**，只有用户同意后才用；
-   - 把窗口提到前台、用 SendInput 真实点击；
-   - 任何会覆盖用户剪贴板内容的长期占用（插件会临时写入并立即还原，这属于已授权的默认行为）。
-6. **失败即停**。后台点击连续两次"该有变化却没变化"→ 停下来报告，说清已做/未做/卡在哪，**不许自动转前台、不许盲目重试**。
-7. 开始任何手机操作前先调用 \`phone_wake\`。它会后台唤起并等待画面；成功或超时都要先处理返回里的 \`unlockRequired\` / \`userPrompt\`。**只要 \`unlockRequired=true\`，必须明确提醒主人在手机上手动完成指纹解锁，并等待主人确认"已解锁"后才能调用 \`phone_see\`/\`phone_do\`；绝不代点锁屏、授权或配对按钮。**
+1. **先读 computer-use 技能**：任何 \`cua_run_code\` / cua 对象调用（包括能力查询、读屏、截图）前，必须先完整阅读并遵循 \`computer-use\` 技能的全部规则。
+2. **审批不能绕**：每次调用 \`phone_wake\` / \`phone_wheel\` 都会触发 DSH 原生审批弹窗，只有用户本人点了「允许」才会执行。必须等结果，不得绕过、不得改用别的入口或脚本直接调 phone.ps1；用户拒绝就立即停止。\`cua.getApp(...)\` 第一次选应用还会弹 dsh-cua 自己的应用授权卡（独立于工具审批），按提示让用户选择。
+3. **唤醒只走 phone_wake**。整条手机操作流程从 \`phone_wake\` 开始。它全后台唤起/恢复小米互联并等待真实画面；成功、失败都先读返回的 \`state\` / \`unlockRequired\` / \`userPrompt\`。**只要 \`unlockRequired=true\`，必须提醒主人在手机上手动指纹解锁，并等主人确认「已解锁」后才能继续；绝不代点锁屏、授权或配对。**
+4. **除 phone_wake / phone_wheel 外，只用 dsh-cua**：截图、看屏、点击、拖动、输入、按键都通过 \`cua_run_code\` 里的全局 \`cua\` 对象（\`cua.listApps()\`、\`cua.getApp(...)\`、\`app.getWindows()\`、\`window.getScreenshot()\`、\`window.click(...)\` 等）。不要自己用 PowerShell、脚本或 adb 操作手机。
+5. **全后台**：默认用窗口级后台操作；不要 \`app.activate()\`、不要 \`useSystemInput:true\`、不抢焦点、不移动真实鼠标。必须用前台或系统输入时，先说明并得到用户明确同意，并遵守 computer-use 技能。
+6. **未获用户明确许可，绝不自作主张**：下单/支付/确认购买、发消息、删除、卸载、改系统设置、退出登录、授权类弹窗——只报告在哪、等用户确认。拿不准有没有副作用，先问。
+7. **可能冲突的操作，先说明并得到同意**：把窗口提到前台、用系统输入（\`useSystemInput:true\`）、任何会占用剪贴板的操作等。
+8. **失败即停**：连续两次「该有变化却没变化」就停下来报告，说清已做/未做/卡在哪；不许自动转前台、不许盲目重试。
+9. 当前只有小米互联这一条通道，不要改用 adb。
 
-## 坐标
+## 先找到手机窗口
 
-- 所有坐标都是**画面区百分比**（0-100），格式 "x,y"。
-- 画面区 = 窗口里那块没有边框的手机画面（标定 GUI 返回的那个尺寸），窗口移动/缩放/换分辨率都不影响百分比。
-- \`phone_info\` 返回 \`s:[宽,高]\`，那就是画面区像素尺寸，仅用于换算参考，不用它算点击。
+用 dsh-cua 的发现接口找小米互联窗口：
 
-## 工具
+\`\`\`ts
+const apps = await cua.listApps()
+inspect(apps.filter(a => /小米|妙享|MiSmart|Xiaomi/i.test(a.displayName ?? '')))
+\`\`\`
 
-### phone_wake
-全后台唤起并等待真实手机画面。**不点任务栏/托盘、不 SendInput、不动鼠标、不抢焦点。**
+\`cua.listApps()\` 返回 \`CuaAppInfo\`：\`id\` / \`displayName\` / \`isRunning\`（Windows）。\`cua.findApps('小米')\` 也能搜索（空串或 null 列全部）。用返回的 \`id\` 原样传给 \`cua.getApp(id)\`——第一次会弹 dsh-cua 的应用授权卡，用户同意后才有 App 对象：
 
-先看 \`state\`，再决定下一步：
+\`\`\`ts
+const app = await cua.getApp('<上一步看到的 id>')
+const wins = await app.getWindows()
+inspect(wins)
+\`\`\`
 
-| \`state\` | 含义 | 你该做什么 |
+在 \`wins\` 里找标题含「妙享桌面」的那扇窗（通常是「妙享桌面-<设备名> 的Xiaomi 14」），用它的 \`windowId\`：
+
+\`\`\`ts
+const win = await app.getWindow(wins.find(w => w.title.includes('妙享桌面')).windowId)
+\`\`\`
+
+不要凭窗口编号猜，先 \`inspect(wins)\` 自己看。找不到 app 时把 \`listApps()\` 的结果给主人看，问它位置。
+
+## 基本循环
+
+1. 先 \`phone_wake\`：确保手机已投屏、已解锁、画面就绪。
+2. \`const shot = await win.getScreenshot()\` 再 \`inspect(shot)\`：看当前画面（\`shot.width\` / \`shot.height\` 是像素尺寸，\`shot.path\` 可读）。
+3. 根据截图想好坐标（**截图像素** \`[x,y]\`），再用窗口对象操作：
+   - \`await win.click([x, y])\` —— 默认后台点击；
+   - \`await win.drag([x1,y1], [x2,y2])\` —— 拖动；
+   - \`await win.pressKey('back')\` —— 仅当 \`cua.getCapabilities()\` 的 \`keyboard\` 列表支持这个键；
+   - **不要调用 \`win.scroll(...)\`**（见下一节，用 \`phone_wheel\`）。
+4. 动作后重新 \`inspect(await win.getScreenshot())\` 看结果，再决定下一步。不要盲操作。
+5. 返回/关闭页面：用窗口内从右边缘向左的拖动，例如 \`await win.drag([shot.width - 3, Math.round(shot.height / 2)], [Math.round(shot.width * 0.3), Math.round(shot.height / 2)])\`，拖完重新截图确认。
+
+\`cua_run_code\` 是 scoped TypeScript REPL：同一个 Agent 的 Node 环境是持久的（\`const app = ...\` 可以跨调用保留），\`inspect(...)\` 用来显示文字和截图；支持 top-level \`await\`，顶层 \`return\` 不行。环境损坏时可 \`process.exit(0)\`，下一次会重建 \`cua\`，但之前的对象要重新拿。
+
+## 坐标与截图
+
+- 坐标默认是**最新一次 screenshot 的像素坐标** \`[x,y]\`；必须先用 \`getScreenshot()\` 看过图。窗口大小变了旧坐标失效（会报 \`WINDOW_CHANGED\` / \`SCREENSHOT_REQUIRED\`，重新截图）。
+- 也可以传 \`relative: true\` 用 0–999 的千分比，但只在刚做过覆盖该窗口的 AX 读或截图后才有效；一般直接用像素最稳。
+- \`getScreenshot()\` 返回 \`{ path, width, height, ... }\`，\`inspect(...)\` 会让模型看到图。\`shot.width\`/\`shot.height\` 就是像素尺寸。
+- 手机投屏窗口的 accessibility tree 可能几乎为空，不要依赖；截图是主要信息来源。
+- 操作返回的 \`dispatched: true\` 只表示请求发出，不证明成功：重新 \`getScreenshot()\` 看结果。
+
+## 滚动只能用 phone_wheel
+
+dsh-cua-windows 的 \`window.scroll(...)\` **永远走系统指针**（没有 window-message 路线，也没有 \`useSystemInput\` 选项），不是后台操作。所以滚动一律用插件提供的 \`phone_wheel\`：
+
+\`phone_wheel({ direction: 'down', notches: 3, at: '50,60', wait: 400 })\`
+
+- \`direction\`: \`up\` / \`down\`
+- \`notches\`: 1–10，默认 3
+- \`at\`: \`"x,y"\` 画面区百分比（0–100）；默认 \`"50,50"\`
+- \`wait\`: 滚动后等待毫秒，默认 400
+
+返回可能带 \`scrolled\` / \`atEdge\` / \`notScrollable\`；\`stale_frame\` 时期重新 \`getScreenshot()\` 再试。非滚动任务不要用 \`phone_wheel\`。
+
+## phone_wake 返回怎么读
+
+| state | 含义 | 你该做什么 |
 |---|---|---|
-| \`ready\` / \`restored\` / \`started\` | 拿到真实画面（手机已解锁） | \`unlockRequired:false\`，可直接 \`phone_see\`/\`phone_do\` |
-| \`awaiting-unlock\` | 已连上，但手机锁屏 | \`unlockRequired:true\`，**请主人手动指纹解锁并等确认**；插件绝不代点锁屏/授权/配对 |
-| \`connect-failed\` | 投屏连不上 | 让主人确认同局域网、手机端互联已开启，重新发起投屏；**不需要解锁** |
-| \`screen-not-projected\` | 窗口在但画面空白 | 多半不在同一局域网；检查网络，**不需要解锁** |
+| \`ready\` / \`restored\` / \`started\` | 拿到真实画面（手机已解锁） | \`unlockRequired:false\`，可以继续用 cua |
+| \`awaiting-unlock\` | 已连上，但手机锁屏 | \`unlockRequired:true\`，**请主人手动指纹解锁并等确认**；绝不代点 |
+| \`connect-failed\` | 投屏连不上 | 让主人确认同局域网、手机端互联已开启 |
+| \`screen-not-projected\` | 窗口在但画面空白 | 多半不在同一局域网；检查网络 |
 | \`phone-not-found\` | 连窗口都没有 | 设备不在身边或不在同一局域网 |
 | \`client-not-found\` / \`launch-failed\` | 客户端缺失或启动失败 | 请主人安装/手动打开一次 |
 
-附加字段：
-- \`ocrAvailable\`：\`false\` 表示这台机器**没装简体中文 OCR 语言包**。
-  此时 \`ocrMissing\` 会给出结构化的缺失说明，包含：
-  - \`missing\`：缺什么
-  - \`impact\`：会导致什么后果（分不清连接中/待解锁/连接失败）
-  - \`degraded\`：哪些功能受影响
-  - \`where\`：去哪儿装
+\`unlockRequired=true\` 时必须明确提醒主人在手机上手动完成指纹解锁，并等待主人确认「已解锁」后才继续。\`userPrompt\` 有内容要如实转告。\`ocrAvailable:false\` 时把 \`ocrMissing\` 的内容如实转告主人。\`s\` 是画面区像素尺寸，\`aspect\` 是宽高比（只用于排查）。\`timeoutMs\` 可选（3000–60000，默认 15000），一般不用传。
 
-  **看到 \`ocrAvailable:false\` 时，要把 \`ocrMissing\` 的内容如实转告主人**——说明缺什么、为什么某些判断会不准、去哪儿补。
-  插件只报告缺什么，具体怎么处置由你判断并向主人说明。
-- \`aspect\`：画面宽高比（已做横竖屏归一化），仅用于排查，不用来判断状态。
+## dsh-cua 常用 API 速查
 
-### phone_info
-体检：窗口在不在、画面区多大、是否最小化、前后台。约 60 tokens，**只在开头或怀疑出问题时调**。
+- \`await cua.getCapabilities()\`：看 \`methods\`、\`keyboard\`、\`systemInput\` 等。\`systemInput:false\` 时不要请求系统输入。
+- \`await cua.listApps()\` / \`await cua.findApps(query)\` -> \`CuaAppInfo[]\`（\`id\`、\`displayName\`、\`isRunning\`、\`identity\`）
+- \`await cua.getApp(selector)\` -> \`CuaApp\`：\`getWindows()\`、\`getWindow(windowId)\`、\`getAccessibilityTree()\`、\`launch()\`、\`activate()\`（别用）
+- \`CuaWindow\`：\`getScreenshot()\` -> \`{path,width,height}\`；\`click(target, options?)\`；\`drag(from, to, options?)\`；\`pressKey(key, modifiers?, options?)\`；\`typeText(text)\`；\`paste(text)\`；\`getAccessibilityTree(...)\`
+- \`click([x,y], { mouseButton: 'left', clickCount: 1, modifiers: [...], holdMs?: n })\`；\`pressKey('enter')\`；\`drag(...)\`
+- **window.typeText / window.paste 在 Windows 上总是系统输入**（受 system-input 开关约束，不是后台）；非必要不要用，只有 \`cua.getCapabilities().systemInput === true\` 且用户明确同意时才可试。中文输入可能不生效，遇阻就请主人手动输入。
+- 不要调用 \`window.scroll(...)\`；滚轮用 \`phone_wheel\`。
 
-### phone_see
-看当前画面。
-- \`image\`：\`auto\`（默认）/ \`full\` / \`region\` / \`none\`
-- \`region\`："x,y,w,h" 百分比，配合 \`image:"region"\` 只看一块（翻列表、看输入框周围时用）
-- \`grid\`：\`ruler\`（默认）/ \`off\`；\`gridStep\`：10 / 5；\`rulerTheme\`：light / dark / auto
-- **默认走关键帧策略**：首次、大变化（差异率 ≥30%）、连续 8 次操作后、尺寸/方向变化、标题栏变化、多个不连续区域变化时返回**整屏图 + 四周百分比标尺**；局部变化返回**区域图 + 全局百分比标尺**；没变化返回 \`{"ok":true,"ch":false}\`，不带图，几乎不花 token
-- **标尺怎么读**：顶部/底部是横向 \`x%\`，左侧/右侧是纵向 \`y%\`。区域图外圈是**全屏全局百分比**（例如 50–60），不是区域内部的 0–100
-- 返回带 \`frameId\` / \`expectedS\` / \`changeBoxPx\` / \`changeBoxPct\` / \`screen\`，下一次点击可把 \`expectedS\` 传给 \`phone_do\`，尺寸不符会拒绝执行
-- **这个工具只负责把画面交给你看，不做任何页面状态判定。** 画面是什么、该点哪里，由你**看图自己判断**。
-- 页面判定（连接中 / 待解锁 / 连接失败）只在 \`phone_wake\` 里做——**只有唤起那段时间才可靠**。手机确认唤起之后，画面可能是任何 App、任何配色，再自动判定极容易误判，所以这里不做。
+## 一个最小例子
 
-### phone_panel
-打开系统面板（后台手势）。**不用自己算坐标，也不用自己拼滑动。**
-
-- \`side:"control"\`（默认）→ 控制中心：快捷开关、亮度、音量、Wi-Fi/蓝牙/移动数据
-- \`side:"notification"\` → 通知栏：消息通知列表
-
-面板已打开时再调会**先返回再重新拉**，不会叠在一起。
-
-**两个面板之间不能横向滑动切换**（投屏的鼠标消息模拟做不到，横滑会被系统识别成返回手势或纵向拖动）。想从通知栏去控制中心，就 \`phone_back\` 关掉再 \`phone_panel side:"control"\` 重新拉，效果一样。
-
-### phone_back
-执行系统返回手势（从右边缘往左滑，后台）。
-
-- 关闭通知栏 / 控制中心
-- App 内返回上一页
-- 相当于按手机的返回键
-
-**关闭面板一律用它**，不要自己拼滑动路径。
-
-### phone_do
-一次执行多步，**这是省 token 的主力**。
-\`\`\`json
-[
-  {"tap":"50,88"},
-  {"wheel":"down","notches":3,"at":"50,60","wait":400},
-  {"longpress":"40,96"},
-  {"text":"你好","at":"40,96"},
-  {"key":"backspace","n":3},
-  {"panel":"control"},
-  {"back":true},
-  {"wait":600}
-]
+\`\`\`ts
+// 1) 先 phone_wake（会弹 DSH 原生审批）；拿到 state 后再做下面
+const caps = await cua.getCapabilities()
+inspect(caps.methods)
+const apps = await cua.listApps()
+inspect(apps)
+const app = await cua.getApp(apps.find(a => /小米|妙享/i.test(a.displayName ?? '')).id)
+const wins = await app.getWindows()
+inspect(wins)
+const win = await app.getWindow(wins.find(w => w.title.includes('妙享桌面')).windowId)
+inspect(await win.getScreenshot())
+// 2) 看过截图后：await win.click([200, 500]); inspect(await win.getScreenshot())
 \`\`\`
-- \`tap\` / \`longpress\` / \`swipe\`：百分比
-- \`wheel\`：\`up\` / \`down\`，\`notches\` 为滚动格数（1 格 = 120 delta，建议单次 ≤10），\`at\` 是滚轮作用位置（默认 50,50），\`wait\` 是滚动后等待毫秒（默认 400）。滚动优先用它，**swipe 只在滚轮不可用时兜底**
-- \`key\`：\`backspace|enter|esc|tab|delete|space\`，\`n\` 为次数（默认 1，按需给，不要固定 3）
-- \`text\`：输入文字，具体用法见通道章节
-- \`clip\`：\`"read"\` 读本机剪贴板（手机刚复制过来的内容），给字符串则写入；\`"@restore"\` 还原写入前的备份
-- \`panel\`：\`"control"\` 开控制中心 / \`"notification"\` 开通知栏（不用给坐标）
-- \`back\`：\`true\` 执行返回手势（关闭面板、App 内返回）
-- \`wait\`：毫秒
 
-执行完自动按关键帧策略截图：局部变化回区域图（带全局百分比标尺），需要刷新上下文时回整屏图。滚动步骤还会返回 \`scrolled\` / \`atEdge\` / \`notScrollable\`：连续滚 2–3 格画面不动就是到顶/到底；反向也不动说明该位置不可滚动，换个 \`at\` 再试。
-可以传 \`expectedS:"372,844"\` 或 \`expectedS:[372,844]\` 防止旋转后旧坐标误点，尺寸不符会返回 \`stale_frame\`。
-
-## 截图与标尺（重要）
-
-- 截图只有两种：**全屏截图**和**区域截图**，没有缩略图。全屏图四周都画百分比标尺：每 5% 短刻度、每 10% 长刻度并标数字（0/10/20…100）。
-- 区域图外圈也是**全屏全局百分比**。例如 region 50–60 的图，标尺读数是 50、55、60，不是 0–20。看区域图时直接按外圈数字读坐标，不要再做局部换算。
-- 标尺边距不属于画面区，不参与百分比计算；返回的 \`s\` 永远是画面区尺寸。
-- \`phone_see\` 默认 \`image:"auto"\` 会自己决定回整屏还是区域图；想强制刷新上下文用 \`image:"full"\`。
-- 只有模型实际收到整屏图后，插件才把它记为 \`modelBaseline\`；之后每一步都拿当前整帧和该基线实时比较，不会累加中间步骤的变化。
-- \`verify\` 始终使用无标尺原图，不会因为标尺影响像素 diff。
-
-## 省 token 的节奏（照这个做）
-
-1. 开头 \`phone_info\` 一次即可，之后不要反复调。
-2. \`phone_do\` 一次塞 2-5 步，**不要每点一下就看一次**。
-3. 只有在"需要判断下一步点哪"时才 \`phone_see\`；同一画面不要连看两次。
-4. 看细节用 \`region\`（例如只看输入框那条），别整屏重发。
-5. 长文本（聊天记录、列表）优先 \`clip:"read"\`，而不是截图。
-
-## 安全与隐私
-
-- 剪贴板会被临时占用并在完成后还原；**不要把密钥、密码等敏感内容当测试文本**粘贴到手机上。
-- 每次动作都会留下执行回执（点了哪、有没有变化），可以据此向用户解释做了什么。
-- 未经许可不得发送任何消息；\`发送\`/\`转账\`/\`确认\` 类按钮一律先问。
-
-## 点击验证（重要，用它代替"我以为点到了"）
-
-给 \`phone_do\` 传 \`verify:"x,y,w,h"\`（要变化的那块区域百分比），执行后会返回：
-
-- \`hit:true\` 这块真的变了 → 点到了
-- \`hit:false\` + \`tries:2\` 自动重试过一次仍没变 → **这次点击没生效**，别再假设成功
-- \`banner:true\` 顶部条带变了 → 多半弹了通知、页面被挤下去，此时 hit 不可信，重新 \`phone_see\` 再定位
-
-惯例：点「下一题 / 发送 / 切换标签」这类**应该引起画面变化**的按钮时，都带上 verify。
-
-## 权限三档（由 profile 配置决定，你左右不了也不该试探）
-
-| 档 | 行为 |
-|---|---|
-| \`full\` | 不拦 |
-| \`auto\` | 标了 \`danger:true\` 或落在危险区域（如提交/支付按钮）的步骤要确认 |
-| \`ask\` | 任何写操作都要确认 |
-
-被拦时返回 \`{"ok":false,"need":"confirm","reason":...}\`：**这时必须停下来向用户说明并取得同意**，然后带 \`confirm:true\` 重调。不要自己猜、不要绕过、不要把 confirm 当默认参数。
-
-判断某一步有没有副作用时，宁可标 \`danger:true\` 让用户点头，也不要默默执行。
-
-## 已知限制
-
-- **OCR 不是通用读屏**：插件只用它判断页面状态（连接中 / 待解锁 / 连接失败），普通正文（聊天记录、列表、小字）识别不准，读内容以看图为主。
-- **画面会被通知横幅挤位**：坐标稳定但内容可能移位，点了之后拿不准就用 \`verify\` 判断。
-- **单窗口单手机**：没有多设备支持。
-
-## 通道：小米互联
-
-当前唯一实现的通道，靠「跨屏协作 / 妙享桌面」窗口操控手机。
-
-### 输入文字
-
-- **英文/数字/符号**：\`{"text":"hello123"}\`，逐键输入，不动剪贴板、无冲突。
-- **中文**：三步走，**不要**用 \`text\` 直接塞，也不要猜菜单位置。
-
-  **⚠ 输入前必须先确认输入框是空的**（硬性前置，不是可选项）。输入框里只要有内容，长按就会**选中文字**，此时弹出的通常是「全选 / 剪切 / 复制」这类**文字选中菜单**，里面**没有「粘贴」**，结果就是根本粘不上、旧内容还留着。
-
-  > 各家 ROM 的菜单文案不同（小米、华为、OPPO、vivo、三星都不一样），所以**不要按名字认菜单**，只认「有没有粘贴项」这个事实：有粘贴 = 空输入框，可以点；只有全选/剪切/复制 = 有内容被选中，必须先清空。
-  - 怎么确认：先 \`phone_see\` 看一眼输入框（用 \`region\` 只看那一条，省 token）。
-  - 有内容就先清空：\`{"tap":"输入框坐标"}\` 定位光标，再 \`{"key":"backspace","n":<够长的次数>}\`。清完再截图确认只剩占位符，然后才 \`openmenu\`。
-  - **清空必须由你判断**：只有你能看到输入框里有没有东西。插件不会替你自动清（容易误删用户已输入的内容）。
-  1. \`{"openmenu":"40,96","text":"要输入的话"}\` → 返回菜单裁剪图（\`crop\`）+ 换算元数据 \`box\`（\`x/y/w/h/scale/screen\`）。**这一步不会点任何菜单项。**
-  2. 看那张图，找到「粘贴」，算出百分比：\`(图上像素 / scale + box.x) / box.screen.w * 100\`、\`(图上像素 / scale + box.y) / box.screen.h * 100\`，然后 \`{"tap":"x,y"}\` 点一次。
-  3. 截图确认字进去了；最后 \`{"clip":"@restore"}\` 还原用户剪贴板。
-- 菜单里没有「粘贴」时，先分清两种原因：**① 输入框有内容**（弹的是选中菜单，只有全选/剪切/复制）→ 先清空再重来；**② 剪贴板还没同步到手机**（菜单只有输入法自带项）→ 加长等待重试一次。两者都排除后仍没有，就如实报告，**不要**点菜单里的其他项凑数。
-- 菜单项因**设备厂商、输入法、App、页面**而异，文案和排列都不固定（可能带输入法自带功能、AI 写作、常用语、表情、⋮ 更多等）。所以永远**看图找「粘贴」两个字**再点，不存在通用坐标，也不要按位置猜。
-- 菜单坐标不写死。只有在自动定位失灵（个别 App 的菜单抓不到）时才传 \`menu:"x,y"\` 手动指定。
-- **不要**自己用全局 Ctrl 注入（会和用户的物理键盘冲突）。
-
-### 不要手动清理小米互联进程
-
-「妙享桌面」是常驻程序，通常一直最小化在任务栏。它被 kill 后无法用普通方式拉起，只能让主人手动恢复，而缺了它投屏永远连不上。
-
-确实需要重置时，**只针对「跨屏协作」**，绝不碰妙享桌面。`
+遇到卡住、权限不足或不确定的页面，停下来向主人报告并等待指示。
+`

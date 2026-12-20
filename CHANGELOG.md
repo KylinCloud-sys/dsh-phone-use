@@ -1,4 +1,14 @@
-﻿# CHANGELOG
+# CHANGELOG
+
+## 0.8.0 — 2026-12-20
+
+**dsh-cua 补丁化：只保留 phone_wake + phone_wheel。**
+
+- 删除 `phone_info` / `phone_see` / `phone_panel` / `phone_back` / `phone_do` 五个 MCP 工具及旧 schema/handler；`mcp/server.mjs` 只定义 `phone_wake` 与 `phone_wheel`。
+- `index.js` 新增宿主 `tools/pre-execute` 审批硬门：两个工具每次调用都回 `{kind:'ask'}`，进入 DSH 原生 approval；无审批通道 fail-closed。删除 `client/permission-switch.js`、`dsh.client` 与 `config.json` 的 `permission` / `dangerZones` 本地假三档。
+- 重写 `skill-content.mjs` 为 dsh-cua 操作手册：除 `phone_wake` / `phone_wheel` 外全部用 `cua_run_code` 的 `cua`（截图/点击/拖动/按键）；起手必须读 `computer-use` 技能。
+- 删除 `cli.mjs` 等旁路；`config.json` 仅保留 `invertWheel`。README / docs 同步。
+- 验收：node --check 三文件过；mcp-test `tools/list` 只列 `phone_wake`, `phone_wheel`。
 
 ## 0.7.3 — 2026-12-13
 

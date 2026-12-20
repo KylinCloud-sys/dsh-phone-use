@@ -36,7 +36,7 @@ function call(method, params) {
   return new Promise((resolve, reject) => {
     pending.set(id, resolve)
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
-    setTimeout(() => reject(new Error(`${method} 超时`)), 60000)
+    setTimeout(() => reject(new Error(`${method} 超时`)), 60000).unref?.()
   })
 }
 
@@ -46,16 +46,12 @@ console.log('initialize:', JSON.stringify(init.result))
 child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
 
 const list = await call('tools/list', {})
-console.log('tools:', list.result.tools.map((t) => t.name).join(', '))
-
-const info = await call('tools/call', { name: 'phone_info', arguments: {} })
-const text = info.result.content.find((c) => c.type === 'text')?.text
-console.log('phone_info:', text)
-
-const see = await call('tools/call', { name: 'phone_see', arguments: {} })
-const seeText = see.result.content.find((c) => c.type === 'text')?.text
-const hasImage = see.result.content.some((c) => c.type === 'image')
-console.log('phone_see:', seeText, '| 带图:', hasImage)
+const names = list.result.tools.map((t) => t.name)
+console.log('tools:', names.join(', '))
+if (names.length !== 2 || !names.includes('phone_wake') || !names.includes('phone_wheel')) {
+  console.error('Unexpected tool list; want exactly phone_wake, phone_wheel')
+  process.exitCode = 1
+}
 
 child.stdin.end()
 child.kill()

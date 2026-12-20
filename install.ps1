@@ -192,11 +192,7 @@ if (Test-Path $check) {
   Write-Host "安装异常：$targetDir 下找不到 index.js" -ForegroundColor Red
   exit 1
 }
-$cpu = Join-Path $targetDir 'client\permission-switch.js'
-if (Test-Path $cpu) { Write-Host "客户端 UI 已就位: $cpu" -ForegroundColor Green }
-
 Write-Host ""
 Write-Host "下一步：重启 DSH，然后新建一个会话。" -ForegroundColor Cyan
-Write-Host "应出现六个工具 mcp__phone__phone_wake / phone_info / phone_see / phone_panel / phone_back / phone_do，" -ForegroundColor Cyan
-Write-Host "技能 phone，以及输入框右下角的「手机权限」三档下拉。" -ForegroundColor Cyan
-Write-Host "权限档位: 改 $targetDir\config.json 里的 permission，即时生效无需重启。"
+Write-Host "应出现两个工具 mcp__phone__phone_wake / mcp__phone__phone_wheel，以及技能 phone。" -ForegroundColor Cyan
+Write-Host "其余手机操作由 dsh-cua 的 cua_run_code 完成（先读 phone 技能）。" -ForegroundColor Cyan

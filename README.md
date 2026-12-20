@@ -1,60 +1,30 @@
-﻿# dsh-phone-use
+# dsh-phone-use
 
-DeepSeek Harness 插件：在**后台**操控手机——截图、点击、滑动、输入。
+**dsh-cua 的薄补丁插件**：只补 dsh-cua 没有的两项手机能力——`phone_wake`（后台唤起/恢复小米互联）和 `phone_wheel`（后台滚轮）。其他所有手机界面操作（截图看屏、点击、拖动、输入、按键）一律通过 dsh-cua 的 `cua_run_code` + `cua` 对象完成，按本插件注册的 `phone` 技能手册执行。
+
+> 从 0.8.0 起本插件不再是一套独立的手机工具集：旧 `phone_see` / `phone_do` 等工具和本地「手机权限」开关已删除。需要先启用 DSH 自带的 dsh-cua（Windows provider）和 `computer-use` 技能。
+
+## 它提供什么
+
+| 能力 | 说明 |
+|---|---|
+| `phone_wake` | 全后台唤起/恢复小米互联（跨屏协作）并等待真实手机画面。返回 state / unlockRequired 等状态 |
+| `phone_wheel` | 在手机画面上后台滚轮（`WM_MOUSEWHEEL`，不移动真实鼠标）。dsh-cua 的 `scroll` 永远是系统指针，所以它没有这个能力 |
+| `phone` 技能 | 一份 cua 操作手册：怎么用 `cua.listApps()` / `cua.getApp()` / `app.getWindows()` / `win.getScreenshot()` / `win.click()` 操作手机画面 |
+
+除以上两个 MCP 工具外，没有任何手机 UI 工具。找窗口、截图、点击、拖动、按键全部用 dsh-cua 的 `cua_run_code`。
 
 ## 支持范围
 
-| 通道 | 状态 | 说明 |
-|---|---|---|
-| 小米互联（跨屏协作） | ✅ 已支持 | 不用 adb、不用 root、手机端不装东西 |
-| adb | 🚧 规划中 | 通用通道，可覆盖其他品牌 |
-| 其他品牌投屏 | 🚧 规划中 | 华为 / OPPO / vivo / 三星等 |
-
-当前实现只针对小米互联。代码里以 `mi` 命名的部分（`scripts/phone.ps1` 的 `MiPhone` 命名空间、小米窗口类名、`MiSmartShareHandoff` 等）**专指小米通道**，不要挪进通用层。新增 adb 或其他品牌时，应在通用调度层（`phone_wake` / `phone_see` / `phone_do` 的入口与状态判断）之外另开通道模块。
-
-开发设计文档（三方案、标尺详细设计、API/验收）见 [docs/README.md](docs/README.md)。
-
-**零配置**：不需要环境变量、不需要填设备 ID、不需要改任何配置文件，装好就能用。
-
-## 有什么用
-
-把小米互联（跨屏协作 / 妙享桌面）的投屏窗口当成一块可操作的画布：
-
-- **看**：截手机画面，四周带百分比标尺；局部变化回区域图，必要时自动回整屏关键帧
-- **点**：按百分比坐标点击、长按、滑动
-- **滚**：用鼠标滚轮上下滚动（后台 `WM_MOUSEWHEEL`，无惯性），自动判断到顶/到底
-- **写**：英文数字直接逐键输入，中文走剪贴板 + 长按粘贴
-- **唤起**：`phone_wake` 后台启动/恢复小米互联并等待手机画面
-- **批量**：一次调用串多步动作，执行完按关键帧策略回图
-
-## 为什么用它
-
-| | adb | 人工 | 本插件 |
-|---|---|---|---|
-| 需要开启调试 / 装驱动 | 是 | — | 否 |
-| 会抢走鼠标和焦点 | 否 | 是 | 否 |
-| 能一次串多步、按需回图 | 需自己写 | 否 | 是 |
-| 模型能自己判断点没点中 | 否 | — | 是（`verify`） |
-| 有权限闸门防止误操作 | 否 | — | 是（三档） |
-
-适合：让 AI 代你在手机上点几下、看一眼、填个表、翻个页，而你还在用电脑干别的。
+只有小米互联（跨屏协作 / 妙享桌面）这一条通道：不用 adb，不用 root，手机端不装东西。其他品牌暂无计划；`scripts/phone.ps1` 中带 `Mi` 的命名专指小米通道。
 
 ## 安装
 
-> **建议先装简体中文 OCR 语言包**：插件靠读投屏画面上的文字（「正在连接」「加载失败」「手机解锁」）判断状态。没装的话自动唤起功能会受限，`phone_wake` 会返回 `ocrAvailable:false` 和安装指引。
->
-> 安装方式：Windows 设置 → 时间和语言 → 语言和区域 → 添加语言 → 中文(简体) → 勾选「光学字符识别」。
-
-前提：Windows 10/11、已装小米电脑管家（小米互联）并完成过一次与手机的配对/授权。**不需要填设备 ID 或任何配置**——插件会自己找到已连接的设备。
-
-唤起流程（全自动）：先确保「妙享桌面」在运行（**它是常驻程序，通常最小化在任务栏，已存在就沿用、绝不杀它也不重复启动**）→ 再以管家为父进程启动「跨屏协作」→ 纯后台恢复窗口 → 投递 `WM_ACTIVATE` 后点击启动器 → 识别页面状态。**妙享桌面必须先就位，否则只孤立启动跨屏协作会一直停在「正在连接」**。全程不移动鼠标、不抢前台、不点锁屏/授权/配对按钮。它不能替手机完成首次配对或授权；唤起后若返回 `unlockRequired:true`，才需要主人在手机上手动指纹解锁。
+前提：Windows 10/11；已装小米电脑管家（小米互联）并完成过一次和手机的配对/授权；DSH 的 dsh-cua（Windows）已启用；建议装简体中文 OCR 语言包（`phone_wake` 的「正在连接 / 加载失败 / 手机解锁」判定靠它）。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
-
-安装脚本会把插件文件**复制**到 DSH profile 的 `node_modules` 目录下，并登记到
-`package.json` 的 `dependencies` + `dsh.profile.bundles`。**复制式安装**：装完源目录可以删掉或移动，不影响使用。
 
 常用参数：
 
@@ -66,169 +36,87 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 | `-Uninstall` | 卸载：清除登记项和安装目录 |
 | `-SkipInstall` | 跳过 pnpm install |
 
-然后**重启 DSH 并新建一个会话**（已存在的会话不会刷新工具清单）。
+然后**重启 DSH 并新建一个会话**。装好后应看到两个工具：`mcp__phone__phone_wake`、`mcp__phone__phone_wheel`，以及技能 `phone`。没有输入框下拉，没有客户端 UI。
 
-装好应看到六个工具 `mcp__phone__phone_wake` / `phone_info` / `phone_see` / `phone_panel` / `phone_back` / `phone_do`，技能 `phone`，以及输入框右下角的「手机权限」三档下拉。
-
-自检：
-
-```powershell
-node scripts/selfcheck.mjs        # 环境自检（会真的后台点一下屏幕中心）
-node scripts/ruler-test.mjs       # 标尺合成测试（不连手机，校验三分辨率与内容像素 diff=0）
-powershell -File scripts/parse-check.ps1 scripts/phone.ps1   # 只查 PowerShell 语法
-node scripts/mcp-test.mjs         # 只测 MCP 握手与工具清单
-```
-
-（后三个是开发用工具，不跑也不影响使用。）
-
-```powershell
-node scripts/selfcheck.mjs
-```
-
-卸载：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
-```
+自检：`node scripts/mcp-test.mjs`（只做 MCP 握手并核对工具清单）；`node scripts/selfcheck.mjs`（环境自检，会真的后台点一下屏幕中心）；`node scripts/ruler-test.mjs`（标尺合成测试）。
 
 ## 怎么用
 
-### 先确认授权
+1. 先读 `phone` 技能（以及 `computer-use` 技能——调用任何 cua 前必须读）。
+2. 先调 `phone_wake`。它返回 `unlockRequired:false`（`ready` / `restored` / `started`）表示画面已就绪、手机已解锁，可以用 cua 操作；返回 `unlockRequired:true`（`awaiting-unlock`）时必须提醒主人**在手机上手动指纹解锁**并等主人确认「已解锁」后才继续。插件绝不点击锁屏、授权、配对按钮。
+3. 用 `cua_run_code` 的 `cua` 对象找手机窗口并操作（详见技能手册）：
 
-只有手机权限已设置为「完全权限」，或用户已经明确授权/要求 AI 唤醒并操作手机时，AI 才可以直接操作。否则 AI 自主想要唤醒或操作手机时，必须在调用 `phone_wake` 之前先询问用户，得到明确同意后才能唤醒、截图、点击或输入。
+```ts
+const apps = await cua.listApps()
+inspect(apps)
+const app = await cua.getApp(apps.find(a => /小米|妙享/i.test(a.displayName ?? '')).id)
+const wins = await app.getWindows()
+inspect(wins)
+const win = await app.getWindow(wins.find(w => w.title.includes('妙享桌面')).windowId)
+inspect(await win.getScreenshot())
+```
 
-### 每次操作先唤起并解锁
+4. 需要滚动时用 `phone_wheel`，因为 dsh-cua-windows 的 `window.scroll(...)` 永远走系统指针、不是后台：
 
-AI 应先调用 `phone_wake`。返回 `unlockRequired:false`（`ready`/`restored`/`started`）表示画面已就绪、手机已解锁，可以直接 `phone_see`/`phone_do`；若返回 `unlockRequired:true`（`awaiting-unlock`），必须提醒主人：**请在手机上手动完成指纹解锁**，等待主人明确回复“已解锁”后，才调用 `phone_see` 或 `phone_do`。插件不会点击锁屏、授权、配对或确认按钮。
+```json
+{"direction":"down","notches":3,"at":"50,60","wait":400}
+```
 
-`phone_wake` 的 `state` 是判断"设备在不在身边"的关键：
+`notches` 1–10（默认 3），`at` 是画面区百分比 `"x,y"`（默认 `"50,50"`），`wait` 默认 400。返回可能带 `scrolled` / `atEdge` / `notScrollable` / `stale_frame`。
+
+### phone_wake 的状态
 
 | state | 含义 | 下一步 |
 |---|---|---|
-| `ready` / `restored` / `started` | 真实画面已就绪（非空白） | `unlockRequired:false`，可直接操作 |
-| `screen-not-projected` | 窗口在，但画面纯空白 → 投屏没建立 | 多半不在同一局域网；让主人检查同网、手机端已开启小米互联。**此时不需要解锁** |
+| `ready` / `restored` / `started` | 真实画面已就绪（非空白） | `unlockRequired:false`，可用 cua 操作 |
+| `awaiting-unlock` | 已连上，但手机锁屏 | `unlockRequired:true`：请主人手动指纹解锁并等确认 |
+| `screen-not-projected` | 窗口在但画面纯空白 | 多半不在同一局域网；检查网络（此时不用解锁） |
 | `phone-not-found` | 连画面窗口都没有 | 设备不在附近或不在同一局域网 |
+| `connect-failed` | 连不上（加载失败 / 10 秒仍在连接） | 让主人确认同局域网、手机端互联已开 |
 | `client-not-found` / `launch-failed` | 客户端缺失或启动失败 | 请主人安装/手动打开一次 |
 
-`phone_see` 默认 `image:"auto"` 走关键帧策略：首次、大变化（差异率 ≥30%）、连续 8 次操作后、尺寸/方向变化、标题栏变化时返回**整屏图 + 四周百分比标尺**；局部变化返回**区域图 + 全局百分比标尺**，无变化时只回元数据、不带图。`image:"full"` 强制整屏，`image:"region"` 配合 `region` 强制区域图。
+`phone_wake` 的判定顺序：纯色 → 动态 → OCR，每 2 秒一套、共 5 套（10 秒）。`ocrAvailable:false` 时按其 `ocrMissing` 提示主人安装 OCR 语言包。
 
-判定顺序固定为 **纯色 → 动态 → OCR**，每 2 秒一套、共 5 套（10 秒）：
+## 权限（硬门）
 
-| 结果 | 判据 |
-|---|---|
-| **已解锁** | 不是纯色占位（`dominant` < 0.94 且 `dark` < 0.60）→ 立即返回 |
-| **连接中** | 纯色占位 + **画面在动**（两个彩色圆点跳动） |
-| **待解锁** | 纯色占位 + 静止 + OCR 命中 `手机解锁` |
-| **连接失败** | 纯色占位 + 静止 + OCR 命中 `加载失败`；**或**走满 10 秒仍在连接中 |
+**每次 `phone_wake` / `phone_wheel` 调用都必弹 DSH 原生审批**：`index.js` 在宿主 `tools/pre-execute` 管道最前端注册了监听器，对这两个工具返回 `{kind:'ask', ...}`。只有用户本人点「允许」才会执行；没有可用审批通道时 DSH fail-closed 拒绝。这个门在代码里，不靠技能文字、也不靠任何可得客户端开关——模型忽略「必须先问」的文字也没用。
 
-三页的纯色数值几乎一样（0.963 / 0.974 / 0.968），纯色只能判「是不是占位页」；区分靠**动态**（连接中唯一会动）和 **OCR**（区分两个静止页）。
-
-### 截图标尺与关键帧
-
-- 全屏截图四周增加百分比标尺：每 5% 短刻度、每 10% 长刻度并标数字（0/10/20…100），不遮挡手机画面。
-- 区域截图外圈仍使用**全屏全局百分比**。例如 region `50,50,10,10` 的图，外圈读数是 50、55、60 这类全局值，不是区域内部的 0–20。
-- 区域太小时自动扩到至少 `160×120px`，并按裁剪范围自适应 1%/2%/5% 主刻度。
-- `phone_see` / `phone_do` 返回 `s`（画面区尺寸）、`out`（展示图尺寸）、`contentBox`（内容在展示图中的位置）、`frameId`、`expectedS`、`changeBoxPx`、`changeBoxPct`、`screen`。
-- `modelBaseline` 是模型最近一次实际收到的整屏图；每次实时拿当前整帧和它比较，不累加中间步骤的变化。连续局部操作第 8 次、差异率 ≥30%、尺寸/方向变化、标题栏明显变化、多个不连续区域变化时自动回整屏。
-- `phone_do` 可传 `expectedS:"372,844"`（或数组 `[372,844]`）；旋转/缩放后尺寸不符会返回 `stale_frame`，拒绝用旧坐标点击。
-
-### 滚轮滚动
-
-`phone_do` 的 steps 支持鼠标滚轮，优先用它滚动列表/页面：
+0.8.0 删除了旧的三档权限下拉（`client/permission-switch.js`、`dsh.client`）以及 `config.json` 的 `permission` / `dangerZones` / `cli.mjs`——它们只是本地假象或旁路，无法强制模型。`config.json` 现在只认：
 
 ```json
-{"steps":[{"wheel":"down","notches":3,"at":"50,60","wait":400}]}
-```
-
-- `wheel`：`up` 向上、`down` 向下；1 格 = `WHEEL_DELTA`（120）。
-- `notches`：滚动格数，建议单次 ≤10。
-- `at`：滚轮作用位置（画面百分比，默认 `50,50`），用于定位可滚动区域。
-- `wait`：滚动后等待毫秒数（默认 400）。
-- 返回 `scrolled` / `atEdge` / `notScrollable`：连续滚 2–3 格没变化就是到顶/到底；反向也不动说明该位置不可滚动，换个 `at` 再试。
-- 滚轮不可用时才用 `swipe` 兜底。
-
-### 中文输入是怎么实现的
-
-中文走「剪贴板 + 长按菜单」，但**菜单不猜、不试**：
-
-1. `openmenu` 写到剪贴板、长按输入框、把弹出的菜单裁成清晰图片返回（不点击任何菜单项）。
-2. 模型看着这张图判断「粘贴」在哪，算好坐标，`tap` 一次点下去。
-3. 截图确认字真的进了输入框，最后 `clip:"@restore"` 还原你的剪贴板。
-
-为什么必须看图：每个 App、每个页面的菜单项数、顺序、宽度都不一样——见过「AI写作/粘贴/常用语」「粘贴/常用语」「问小爱/全选/剪切/复制/⋮」。所以不存在能写死的坐标。
-
-已知限制：剪贴板同步到手机要几秒，太早长按菜单里不会有「粘贴」；菜单里没有「粘贴」时应重试一次，仍没有就如实报“没同步”，不会点「常用语」凑数。
-
-### 已排除的路径（别再试）
-
-- 直接向投屏子窗口投 `WM_CHAR` / `WM_IME_CHAR`：手机侧无反应。
-- `SendInput(KEYEVENTF_UNICODE)` 注入 Unicode：焦点在手机画面也不进字。
-- 全局 Ctrl 注入：会和你的物理键盘抢状态，默认禁用。
-
-你那套「实体键盘敲拼音 → 电脑输入法选字 → 汉字进手机」走的是互联自己的键盘转发链路，不是窗口消息，插件没法在纯后台复现。维护者的完整踩坑记录见 [DEVLOG.md](DEVLOG.md)。
-
-### 窗口恢复和剪贴板恢复不是一回事
-
-`phone_wake` 负责恢复已经存在但最小化的小米互联窗口；`clip:"@restore"` 只恢复剪贴板内容。二者不要混淆。
-
-```json
-// 看画面（默认关键帧策略；首次会回带标尺的整屏图）
-{"image":"auto"}
-
-// 强制整屏（上下文刷新）
-{"image":"full"}
-
-// 点一下，并确认这块区域真的变了；expectedS 防止旋转后旧坐标误点
-{"steps":[{"tap":"50,88"}],"verify":"20,80,60,15","expectedS":[372,844]}
-
-// 向下滚动 3 格
-{"steps":[{"wheel":"down","notches":3,"at":"50,60","wait":400}]}
-
-// 输入中文（必须先点输入框，再给 at）
-{"steps":[{"tap":"40,96"},{"text":"你好","at":"40,96"}]}
-```
-
-坐标都是**画面区百分比**（0-100），窗口移动、缩放、换分辨率都不影响。
-
-点击后拿不准有没有点中，就带 `verify`：
-
-- `hit:true` 点到了
-- `hit:false` + `tries:2` 重试过一次仍没变，**没点到**
-- `banner:true` 顶部弹了通知把页面挤位，结果不可信
-
-## 权限
-
-改 `config.json`，**即时生效，不用重启**：
-
-```json
-{ "permission": "auto", "invertWheel": false }
+{ "invertWheel": false }
 ```
 
 `invertWheel:true` 用于个别小米互联版本滚轮方向相反的情况。
 
-| 档 | 行为 |
-|---|---|
-| `full` | 不拦 |
-| `auto`（默认） | 标了 `danger:true` 或落在 `dangerZones` 的步骤要你确认 |
-| `ask` | 任何写操作都要你确认 |
+`cua.getApp(...)` 第一次选应用时 dsh-cua 自己还会弹应用授权卡（独立于工具审批），按提示让用户选择。
 
-被拦时工具返回 `need:"confirm"`，AI 必须停下来问你，你同意后它才能带 `confirm:true` 重调。
+## 文件与架构
+
+| 文件 | 职责 |
+|---|---|
+| `index.js` | 注册 `tools/pre-execute` 审批硬门 + `phone` 技能 + MCP server |
+| `mcp/server.mjs` | MCP stdio server，只定义 `phone_wake` 与 `phone_wheel` |
+| `skill-content.mjs` | `phone` 技能正文：cua 操作手机手册（含硬规则） |
+| `scripts/phone.ps1` | 底层执行器（只经 MCP 的这两个工具暴露 wake/wheel 路径） |
+| `config.json` | 仅 `invertWheel` |
 
 ## 排错
 
 | 现象 | 原因 / 处理 |
 |---|---|
 | 装了但没工具 | 一定要**新开会话**；旧会话的工具清单不会刷新 |
-| `window not found` | 小米互联没开，或没投出手机画面 |
-| 窗口标题不是「跨屏协作」 | 正常，那只是被流转的 App 名字；插件按窗口类名匹配 |
-| 点击没反应 | 用 `verify` 判断；`banner:true` 说明被通知挤位了 |
-| 中文没进去 | `at` 要给输入框坐标；菜单坐标不对时传 `menu` |
+| 没看到 `phone_wake` / `phone_wheel` | 确认 DSH dsh-cua 已启用、插件已装；只应有这两个 MCP 工具 |
+| 点「允许」才动 | 正常：每次 `phone_wake` / `phone_wheel` 都走 DSH 原生审批 |
+| `window not found` | 小米互联没开或没投出手机画面：先 `phone_wake` |
+| 点击没反应 | 用 `win.getScreenshot()` 重新看；确认用的是最新 screenshot 的像素坐标 |
+| 中文没进去 | dsh-cua-windows 的 typeText/paste 总是系统输入且不一定生效；请主人手动输入 |
 | PowerShell 报奇怪的语法错 | 编辑过 `.ps1` 后确认文件仍是 UTF-8 **带 BOM** |
 
 ## 免责声明
 
 - 本插件通过窗口消息模拟输入，作用于**你自己的电脑和手机**，请只在有权操作的设备上使用。
-- 自动化操作存在误触可能（例如点错按钮、误发消息）。**权限档与 `confirm` 机制是降低风险，不是消除风险**；涉及支付、发送、删除等不可逆操作时请自行确认。
+- 自动化操作存在误触可能（例如点错按钮、误发消息）。审批是降低风险，不是消除风险；涉及支付、发送、删除等不可逆操作时请自行确认。
 - 作者不对因使用本插件造成的任何直接或间接损失负责。
 - 与小米公司无关，「小米互联」「妙享桌面」等名称归其各自所有者。
 
