@@ -2,7 +2,7 @@
 
 **dsh-cua 的薄补丁插件**：只补 dsh-cua 没有的两项手机能力——`phone_wake`（后台唤起/恢复小米互联）和 `phone_wheel`（后台滚轮）。其他所有手机界面操作（截图看屏、点击、拖动、输入、按键）一律通过 dsh-cua 的 `cua_run_code` + `cua` 对象完成，按本插件注册的 `phone` 技能手册执行。
 
-> 从 0.8.0 起本插件不再是一套独立的手机工具集：旧 `phone_see` / `phone_do` 等工具和本地「手机权限」开关已删除。需要先启用 DSH 自带的 dsh-cua（Windows provider）和 `computer-use` 技能。
+> 从 0.9.0 起，`phone_wake` 的每次调用由输入框下方「手机权限」三档硬开关决定（禁止 / 允许一次 / 永久允许，默认禁止）；`phone_wheel` 不设开关。需要先启用 DSH 自带的 dsh-cua（Windows provider）和 `computer-use` 技能。
 
 ## 它提供什么
 
@@ -36,7 +36,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 | `-Uninstall` | 卸载：清除登记项和安装目录 |
 | `-SkipInstall` | 跳过 pnpm install |
 
-然后**重启 DSH 并新建一个会话**。装好后应看到两个工具：`mcp__phone__phone_wake`、`mcp__phone__phone_wheel`，以及技能 `phone`。没有输入框下拉，没有客户端 UI。
+然后**重启 DSH 并新建一个会话**。装好后应看到两个工具：`mcp__phone__phone_wake`、`mcp__phone__phone_wheel`，以及技能 `phone`。输入框右下方有「手机权限」三档下拉（按会话生效）。
 
 自检：`node scripts/mcp-test.mjs`（只做 MCP 握手并核对工具清单）；`node scripts/selfcheck.mjs`（环境自检，会真的后台点一下屏幕中心）；`node scripts/ruler-test.mjs`（标尺合成测试）。
 
@@ -79,9 +79,15 @@ inspect(await win.getScreenshot())
 
 ## 权限（硬门）
 
-**每次 `phone_wake` / `phone_wheel` 调用都必弹 DSH 原生审批**：`index.js` 在宿主 `tools/pre-execute` 管道最前端注册了监听器，对这两个工具返回 `{kind:'ask', ...}`。只有用户本人点「允许」才会执行；没有可用审批通道时 DSH fail-closed 拒绝。这个门在代码里，不靠技能文字、也不靠任何可得客户端开关——模型忽略「必须先问」的文字也没用。
+**「手机权限」是宿主级三档开关，在输入框下方「手机权限」里改，按会话生效：**
 
-0.8.0 删除了旧的三档权限下拉（`client/permission-switch.js`、`dsh.client`）以及 `config.json` 的 `permission` / `dangerZones` / `cli.mjs`——它们只是本地假象或旁路，无法强制模型。`config.json` 现在只认：
+| 档位 | `phone_wake` 的行为 |
+|---|---|
+| 禁止（默认） | 宿主 `tools/pre-execute` 直接返回 `{kind:'deny'}`，不会执行 |
+| 允许一次 | 这一次放行；放行后立刻自动回到「禁止」 |
+| 永久允许 | 本会话内一直放行，直到改回「禁止」 |
+
+开关状态在 `index.js` 的宿主内存里，通过 `webServer` 的 `/phone-use/wake-policy` 路由读写；`client/wake-permission.js` 只负责在 `conversation.input.right` 槽位显示和提交选择，绕不过 `tools/pre-execute` 这个硬门。`phone_wheel` 没有独立开关——手机已经连上就说明手机权限已经通过，不再弹任何审批。`config.json` 现在只认：
 
 ```json
 { "invertWheel": false }
@@ -89,13 +95,14 @@ inspect(await win.getScreenshot())
 
 `invertWheel:true` 用于个别小米互联版本滚轮方向相反的情况。
 
-`cua.getApp(...)` 第一次选应用时 dsh-cua 自己还会弹应用授权卡（独立于工具审批），按提示让用户选择。
+`cua.getApp(...)` 第一次选应用时 dsh-cua 自己还会弹应用授权卡（独立于手机权限），按提示让用户选择。
 
 ## 文件与架构
 
 | 文件 | 职责 |
 |---|---|
-| `index.js` | 注册 `tools/pre-execute` 审批硬门 + `phone` 技能 + MCP server |
+| `index.js` | 注册 `tools/pre-execute` 手机权限硬门 + `/phone-use/wake-policy` 路由 + `phone` 技能 + MCP server |
+| `client/wake-permission.js` | 输入框下方「手机权限」三档开关（`conversation.input.right` 槽位） |
 | `mcp/server.mjs` | MCP stdio server，只定义 `phone_wake` 与 `phone_wheel` |
 | `skill-content.mjs` | `phone` 技能正文：cua 操作手机手册（含硬规则） |
 | `scripts/phone.ps1` | 底层执行器（只经 MCP 的这两个工具暴露 wake/wheel 路径） |
@@ -107,7 +114,7 @@ inspect(await win.getScreenshot())
 |---|---|
 | 装了但没工具 | 一定要**新开会话**；旧会话的工具清单不会刷新 |
 | 没看到 `phone_wake` / `phone_wheel` | 确认 DSH dsh-cua 已启用、插件已装；只应有这两个 MCP 工具 |
-| 点「允许」才动 | 正常：每次 `phone_wake` / `phone_wheel` 都走 DSH 原生审批 |
+| `phone_wake` 被拒绝 | 看输入框下方「手机权限」是不是「禁止」：改成「允许一次」或「永久允许」再试 |
 | `window not found` | 小米互联没开或没投出手机画面：先 `phone_wake` |
 | 点击没反应 | 用 `win.getScreenshot()` 重新看；确认用的是最新 screenshot 的像素坐标 |
 | 中文没进去 | dsh-cua-windows 的 typeText/paste 总是系统输入且不一定生效；请主人手动输入 |
@@ -116,7 +123,7 @@ inspect(await win.getScreenshot())
 ## 免责声明
 
 - 本插件通过窗口消息模拟输入，作用于**你自己的电脑和手机**，请只在有权操作的设备上使用。
-- 自动化操作存在误触可能（例如点错按钮、误发消息）。审批是降低风险，不是消除风险；涉及支付、发送、删除等不可逆操作时请自行确认。
+- 自动化操作存在误触可能（例如点错按钮、误发消息）。「手机权限」是降低风险，不是消除风险；涉及支付、发送、删除等不可逆操作时请自行确认。
 - 作者不对因使用本插件造成的任何直接或间接损失负责。
 - 与小米公司无关，「小米互联」「妙享桌面」等名称归其各自所有者。
 

@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 0.9.0 — 2026-12-21
+
+**`phone_wake` 三档「手机权限」真开关（宿主硬门）。**
+
+- `index.js`：新增按会话的 `wakePolicies`（`block`/`once`/`always`，默认 `block`）。`tools/pre-execute` 只拦 `mcp__phone__phone_wake`：block 直接 `{kind:'deny'}`；once 放行一次后自动回 block；always 一直放行。删除 v0.8 的 `{kind:'ask'}` DSH 审批门；`phone_wheel` 不再受门禁（连上手机即允许）。
+- 新增 `webServer` 路由 `/phone-use/wake-policy`（GET 读 / POST 改）和 `client/wake-permission.js`：输入框下方 `conversation.input.right` 槽位的「手机权限」三档下拉。`package.json` 0.9.0 补回 `dsh.client`、`exports["./client"]`、`files` 的 `client/`。
+- `skill-content.mjs`、README、docs 同步为三档开关说明；新增 `scripts/wake-policy-test.mjs`。
+- 验收：node --check 四文件过；wake-policy-test 三档行为通过；mcp-test 仍只列 `phone_wake` + `phone_wheel`。
+
 ## 0.8.0 — 2026-12-20
 
 **dsh-cua 补丁化：只保留 phone_wake + phone_wheel。**

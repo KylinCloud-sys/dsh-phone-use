@@ -9,7 +9,7 @@ export const SKILL_CONTENT = `# 手机操控（dsh-phone-use · dsh-cua 补丁�
 ## 硬规则（优先级最高，任何时候不得违反）
 
 1. **先读 computer-use 技能**：任何 \`cua_run_code\` / cua 对象调用（包括能力查询、读屏、截图）前，必须先完整阅读并遵循 \`computer-use\` 技能的全部规则。
-2. **审批不能绕**：每次调用 \`phone_wake\` / \`phone_wheel\` 都会触发 DSH 原生审批弹窗，只有用户本人点了「允许」才会执行。必须等结果，不得绕过、不得改用别的入口或脚本直接调 phone.ps1；用户拒绝就立即停止。\`cua.getApp(...)\` 第一次选应用还会弹 dsh-cua 自己的应用授权卡（独立于工具审批），按提示让用户选择。
+2. **手机权限不能绕**：\`phone_wake\` 受宿主「手机权限」三档硬开关约束——「禁止」直接拒绝，「允许一次」放行一次后自动回「禁止」，「永久允许」本会话一直放行；默认「禁止」。这个开关在输入框下方的「手机权限」里改，是宿主的 tools/pre-execute 硬门，不得绕过、不得改用别的入口或脚本直接调 phone.ps1。\`phone_wheel\` 没有开关，连上手机即可用。\`cua.getApp(...)\` 第一次选应用还会弹 dsh-cua 自己的应用授权卡（独立于手机权限），按提示让用户选择。
 3. **唤醒只走 phone_wake**。整条手机操作流程从 \`phone_wake\` 开始。它全后台唤起/恢复小米互联并等待真实画面；成功、失败都先读返回的 \`state\` / \`unlockRequired\` / \`userPrompt\`。**只要 \`unlockRequired=true\`，必须提醒主人在手机上手动指纹解锁，并等主人确认「已解锁」后才能继续；绝不代点锁屏、授权或配对。**
 4. **除 phone_wake / phone_wheel 外，只用 dsh-cua**：截图、看屏、点击、拖动、输入、按键都通过 \`cua_run_code\` 里的全局 \`cua\` 对象（\`cua.listApps()\`、\`cua.getApp(...)\`、\`app.getWindows()\`、\`window.getScreenshot()\`、\`window.click(...)\` 等）。不要自己用 PowerShell、脚本或 adb 操作手机。
 5. **全后台**：默认用窗口级后台操作；不要 \`app.activate()\`、不要 \`useSystemInput:true\`、不抢焦点、不移动真实鼠标。必须用前台或系统输入时，先说明并得到用户明确同意，并遵守 computer-use 技能。
@@ -104,7 +104,7 @@ dsh-cua-windows 的 \`window.scroll(...)\` **永远走系统指针**（没有 wi
 ## 一个最小例子
 
 \`\`\`ts
-// 1) 先 phone_wake（会弹 DSH 原生审批）；拿到 state 后再做下面
+// 1) 先 phone_wake（看输入框下面的「手机权限」是否放行）；拿到 state 后再做下面
 const caps = await cua.getCapabilities()
 inspect(caps.methods)
 const apps = await cua.listApps()
