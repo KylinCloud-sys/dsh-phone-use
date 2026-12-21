@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 0.9.1 — 2026-12-21
+
+**手机权限选择器 UI 重做（去原生 select）。**
+
+- `client/wake-permission.js`：改为仿 DSH Menu 的 trigger（手机权限 + 状态点 + 当前值 + chevron）和自定义弹层；弹层用 `ReactDOM.createPortal` 挂到 `document.body`，使用 DSH theme token，支持 hover/active 高亮、选中对勾、键盘导航、Esc 与点击外部关闭。不再使用原生 `<select>`。
+
 ## 0.9.0 — 2026-12-21
 
 **`phone_wake` 三档「手机权限」真开关（宿主硬门）。**

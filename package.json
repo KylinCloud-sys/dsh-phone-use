@@ -1,6 +1,6 @@
 {
   "name": "dsh-phone-use",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "private": true,
   "description": "DeepSeek Harness plugin: a dsh-cua add-on for phone control — phone_wake and phone_wheel; all other phone UI work goes through dsh-cua.",
   "type": "module",
