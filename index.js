@@ -158,7 +158,7 @@ export async function apply(ctx) {
         title: '手机后台操控 · 唤起与滚轮',
         description:
           '手机后台操控的 dsh-cua 补丁：phone_wake 全后台唤起/恢复小米互联，phone_wheel 后台滚轮；其余手机 UI 操作一律通过 dsh-cua 的 cua_run_code 完成。' +
-          '硬规则：phone_wake 受输入框下方「手机权限」三档硬开关（禁止/允许一次/永久允许）约束，只有宿主开关放行才能调用，不得绕过；phone_wheel 不需要开关；收到 unlockRequired 要提醒主人手动指纹解锁并等确认；只用互联不打 adb、全后台不抢焦点、未经许可不发消息不下单、失败即停。',
+          '硬规则：phone_wake 受输入框下方「手机权限」三档硬开关（禁止/允许一次/永久允许）约束，只有宿主开关放行才能调用，不得绕过；phone_wheel 不需要开关；收到 unlockRequired 要提醒主人手动指纹解锁并等确认；该开关只约束 phone_wake，不限制 adb 等其它手机操作方式；全后台不抢焦点、未经许可不发消息不下单、失败即停。',
         whenToUse:
           '用户要求操作手机（打开某个 App、点某个按钮、发消息、截图看手机屏幕、在手机上输入文字）时使用；' +
           '先读本技能，按手册用 cua_run_code 的 cua 看屏和操作，只在需要唤醒/滚轮时调用 phone_wake / phone_wheel。',

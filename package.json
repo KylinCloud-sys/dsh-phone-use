@@ -1,6 +1,6 @@
 {
   "name": "dsh-phone-use",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "description": "DeepSeek Harness plugin: a dsh-cua add-on for phone control — phone_wake and phone_wheel; all other phone UI work goes through dsh-cua.",
   "type": "module",
@@ -43,7 +43,6 @@
     "deepseek-harness",
     "phone",
     "xiaomi",
-    "adb",
     "computer-use",
     "mirror"
   ],

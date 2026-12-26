@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 0.9.2 — 2026-12-26
+
+**手机权限硬开关只管 `phone_wake`，明确不限制 adb。**
+
+- 清理 `index.js` 技能描述、`skill-content.mjs`、`README.md` 中「只用互联不打 adb」「不要改用 adb」等文案；明确手机权限三档开关只约束 `phone_wake`，不约束 adb 等其它手机操作方式（`tools/pre-execute` 代码本来也只拦 `mcp__phone__phone_wake`）。
+- `scripts/wake-policy-test.mjs` 增加非 `phone_wake` 工具（如 adb）照常 `next()` 的断言；`package.json` 移除 adb keyword、版本 0.9.2。
+
 ## 0.9.1 — 2026-12-21
 
 **手机权限选择器 UI 重做（去原生 select）。**

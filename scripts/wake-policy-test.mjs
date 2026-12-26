@@ -85,6 +85,11 @@ called = await run(makeExec('mcp__phone__phone_wheel'))
 assert.equal(called.decision.kind, 'allow')
 assert.equal(called.nextCalls, 1)
 
+// Any other tool (e.g. adb) bypasses the phone permission gate too.
+called = await run(makeExec('mcp__adb__adb'))
+assert.equal(called.decision.kind, 'allow')
+assert.equal(called.nextCalls, 1)
+
 // Unknown policy is rejected.
 assert.throws(() => setWakePolicy('s1', 'nope'), /invalid wake policy/)
 
